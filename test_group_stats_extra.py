@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
 """群统计报表插件新能力单元测试：热词话题、活跃时段、成就勋章、积分制活跃榜、独立持久化"""
+
 import asyncio
 import json
 import os
@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from astrbot_plugin_group_stats.main import GroupStatsPlugin  # noqa: E402
+from astrbot_plugin_group_stats.main import GroupStatsPlugin
 
 # 固定测试时钟：2026-08-15（周六）中午 12:00，本周一为 2026-08-10
 FIXED_NOW = datetime(2026, 8, 15, 12, 0, 0)
@@ -52,14 +52,22 @@ class FakeMessageObj:
         self.group_id = str(group_id)
         self.self_id = str(self_id)
         self.sender = sender or FakeSender("1", "用户1")
-        self.message = segments if segments is not None else [{"type": "plain", "text": "hello"}]
+        self.message = (
+            segments if segments is not None else [{"type": "plain", "text": "hello"}]
+        )
 
 
 class FakeEvent:
     """AstrMessageEvent 最小替身"""
 
-    def __init__(self, message_str="hello", group_id="123", sender=None, self_id="999",
-                 segments=None):
+    def __init__(
+        self,
+        message_str="hello",
+        group_id="123",
+        sender=None,
+        self_id="999",
+        segments=None,
+    ):
         self.message_str = message_str
         self.message_obj = FakeMessageObj(group_id, self_id, sender, segments)
 
@@ -249,26 +257,36 @@ class TestAchievements(unittest.TestCase):
 
     def test_early_bird(self):
         p = make_plugin(now=datetime(2026, 8, 15, 7, 30, 0))
-        new = p._check_achievements_on_message("123", "1", "张三", "2026-08-15", 7, 1, 0)
+        new = p._check_achievements_on_message(
+            "123", "1", "张三", "2026-08-15", 7, 1, 0
+        )
         self.assertIn("早起鸟", new)
         self.assertIn("早起鸟", p._achievements["123"]["1"]["badges"])
 
     def test_night_owl(self):
         p = make_plugin(now=datetime(2026, 8, 15, 2, 0, 0))
-        new = p._check_achievements_on_message("123", "1", "张三", "2026-08-15", 2, 1, 0)
+        new = p._check_achievements_on_message(
+            "123", "1", "张三", "2026-08-15", 2, 1, 0
+        )
         self.assertIn("夜猫子", new)
 
     def test_talkative_king_at_50(self):
         p = make_plugin(now=FIXED_NOW)
-        new = p._check_achievements_on_message("123", "1", "张三", "2026-08-15", 12, 50, 0)
+        new = p._check_achievements_on_message(
+            "123", "1", "张三", "2026-08-15", 12, 50, 0
+        )
         self.assertIn("话痨王", new)
         # 再次触发不重复颁发
-        new2 = p._check_achievements_on_message("123", "1", "张三", "2026-08-15", 12, 60, 0)
+        new2 = p._check_achievements_on_message(
+            "123", "1", "张三", "2026-08-15", 12, 60, 0
+        )
         self.assertNotIn("话痨王", new2)
 
     def test_image_king_at_10(self):
         p = make_plugin(now=FIXED_NOW)
-        new = p._check_achievements_on_message("123", "1", "张三", "2026-08-15", 12, 10, 10)
+        new = p._check_achievements_on_message(
+            "123", "1", "张三", "2026-08-15", 12, 10, 10
+        )
         self.assertIn("图霸", new)
 
     def test_persistent_star_consecutive_days(self):
@@ -277,30 +295,48 @@ class TestAchievements(unittest.TestCase):
         days = {}
         for i in range(7):
             d = datetime(2026, 8, 15) - timedelta(days=i)
-            days[d.strftime("%Y-%m-%d")] = {"1": {"name": "张三", "count": 1, "chars": 5, "images": 0}}
+            days[d.strftime("%Y-%m-%d")] = {
+                "1": {"name": "张三", "count": 1, "chars": 5, "images": 0}
+            }
         p._stats = {"123": days}
-        new = p._check_achievements_on_message("123", "1", "张三", "2026-08-15", 12, 1, 0)
+        new = p._check_achievements_on_message(
+            "123", "1", "张三", "2026-08-15", 12, 1, 0
+        )
         self.assertIn("坚持之星", new)
 
     def test_persistent_star_breaks_on_gap(self):
         p = make_plugin(now=FIXED_NOW)
         days = {
             "2026-08-15": {"1": {"name": "张三", "count": 1, "chars": 5, "images": 0}},
-            "2026-08-13": {"1": {"name": "张三", "count": 1, "chars": 5, "images": 0}},  # 缺 08-14
+            "2026-08-13": {
+                "1": {"name": "张三", "count": 1, "chars": 5, "images": 0}
+            },  # 缺 08-14
         }
         p._stats = {"123": days}
-        new = p._check_achievements_on_message("123", "1", "张三", "2026-08-15", 12, 1, 0)
+        new = p._check_achievements_on_message(
+            "123", "1", "张三", "2026-08-15", 12, 1, 0
+        )
         self.assertNotIn("坚持之星", new)
 
     def test_water_group_master(self):
         p = make_plugin(now=FIXED_NOW)
-        p._stats = {"123": {"2026-08-15": {"1": {"name": "张三", "count": 500, "chars": 5, "images": 0}}}}
-        new = p._check_achievements_on_message("123", "1", "张三", "2026-08-15", 12, 500, 0)
+        p._stats = {
+            "123": {
+                "2026-08-15": {
+                    "1": {"name": "张三", "count": 500, "chars": 5, "images": 0}
+                }
+            }
+        }
+        new = p._check_achievements_on_message(
+            "123", "1", "张三", "2026-08-15", 12, 500, 0
+        )
         self.assertIn("水群大师", new)
 
     def test_no_badge_without_trigger(self):
         p = make_plugin(now=FIXED_NOW)
-        new = p._check_achievements_on_message("123", "1", "张三", "2026-08-15", 12, 1, 0)
+        new = p._check_achievements_on_message(
+            "123", "1", "张三", "2026-08-15", 12, 1, 0
+        )
         self.assertEqual(new, [])
         self.assertEqual(p._achievements, {})
 
@@ -308,7 +344,9 @@ class TestAchievements(unittest.TestCase):
         p = make_plugin(now=FIXED_NOW)
         p._stats = {
             "123": {
-                "2026-08-10": {"1": {"name": "张三", "count": 10, "chars": 50, "images": 0}},
+                "2026-08-10": {
+                    "1": {"name": "张三", "count": 10, "chars": 50, "images": 0}
+                },
                 "2026-08-15": {
                     "1": {"name": "张三", "count": 5, "chars": 25, "images": 0},
                     "2": {"name": "李四", "count": 8, "chars": 40, "images": 0},
@@ -371,15 +409,24 @@ class TestPoints(unittest.TestCase):
 
     def test_image_message_plus_three(self):
         p = make_plugin(now=FIXED_NOW)
-        segments = [{"type": "plain", "text": "看图"}, {"type": "image", "url": "http://x/1.png"}]
-        asyncio.run(p.on_msg(FakeEvent("看图", sender=FakeSender("1", "张三"), segments=segments)))
+        segments = [
+            {"type": "plain", "text": "看图"},
+            {"type": "image", "url": "http://x/1.png"},
+        ]
+        asyncio.run(
+            p.on_msg(
+                FakeEvent("看图", sender=FakeSender("1", "张三"), segments=segments)
+            )
+        )
         # 发言 +1，图片富媒体 +2
         self.assertEqual(p._points["123"]["1"]["points"]["2026-08-15"], 3)
 
     def test_at_message_plus_four(self):
         p = make_plugin(now=FIXED_NOW)
         segments = [{"type": "plain", "text": "hi"}, {"type": "at", "target": "999"}]
-        asyncio.run(p.on_msg(FakeEvent("hi", sender=FakeSender("1", "张三"), segments=segments)))
+        asyncio.run(
+            p.on_msg(FakeEvent("hi", sender=FakeSender("1", "张三"), segments=segments))
+        )
         # 发言 +1，被 @ +3
         self.assertEqual(p._points["123"]["1"]["points"]["2026-08-15"], 4)
 
@@ -390,7 +437,9 @@ class TestPoints(unittest.TestCase):
             {"type": "image", "url": "http://x/1.png"},
             {"type": "at", "target": "999"},
         ]
-        asyncio.run(p.on_msg(FakeEvent("hi", sender=FakeSender("1", "张三"), segments=segments)))
+        asyncio.run(
+            p.on_msg(FakeEvent("hi", sender=FakeSender("1", "张三"), segments=segments))
+        )
         # 1 + 2 + 3 = 6
         self.assertEqual(p._points["123"]["1"]["points"]["2026-08-15"], 6)
 
@@ -414,7 +463,10 @@ class TestPoints(unittest.TestCase):
         p = make_plugin(now=FIXED_NOW)
         p._points = {
             "123": {
-                "1": {"name": "张三", "points": {"2026-08-15": 30, "2026-08-10": 20, "2026-07-20": 99}},
+                "1": {
+                    "name": "张三",
+                    "points": {"2026-08-15": 30, "2026-08-10": 20, "2026-07-20": 99},
+                },
                 "2": {"name": "李四", "points": {"2026-08-15": 50}},
             }
         }
@@ -472,7 +524,11 @@ class TestDailyReportExtra(unittest.TestCase):
     def _plugin_with_data(self):
         p = make_plugin(now=FIXED_NOW)
         p._stats = {
-            "123": {"2026-08-15": {"1": {"name": "张三", "count": 5, "chars": 50, "images": 2}}}
+            "123": {
+                "2026-08-15": {
+                    "1": {"name": "张三", "count": 5, "chars": 50, "images": 2}
+                }
+            }
         }
         p._hotwords = {"123": {"2026-08-15": {"天气": 4, "公园": 2}}}
         p._hours = {"123": {"2026-08-15": {"12": 4, "8": 1}}}
@@ -496,7 +552,11 @@ class TestDailyReportExtra(unittest.TestCase):
         # 无热词/时段/积分数据时，日报只含原有段落，不报错
         p = make_plugin(now=FIXED_NOW)
         p._stats = {
-            "123": {"2026-08-15": {"1": {"name": "张三", "count": 5, "chars": 50, "images": 0}}}
+            "123": {
+                "2026-08-15": {
+                    "1": {"name": "张三", "count": 5, "chars": 50, "images": 0}
+                }
+            }
         }
         text = p._build_daily_report_text("123", "2026-08-15")
         self.assertIn("群日报", text)
@@ -504,16 +564,23 @@ class TestDailyReportExtra(unittest.TestCase):
         self.assertNotIn("积分 Top5", text)
 
     def test_week_champion_settled_in_report_check(self):
-        p = make_plugin(config={
-            "stats_report_enable": True,
-            "stats_report_time": "22:00",
-            "stats_report_groups": "123",
-            "stats_report_platform": "default",
-        }, now=datetime(2026, 8, 15, 22, 1, 0))
+        p = make_plugin(
+            config={
+                "stats_report_enable": True,
+                "stats_report_time": "22:00",
+                "stats_report_groups": "123",
+                "stats_report_platform": "default",
+            },
+            now=datetime(2026, 8, 15, 22, 1, 0),
+        )
         p._stats = {
             "123": {
-                "2026-08-10": {"1": {"name": "张三", "count": 10, "chars": 50, "images": 0}},
-                "2026-08-15": {"1": {"name": "张三", "count": 5, "chars": 25, "images": 0}},
+                "2026-08-10": {
+                    "1": {"name": "张三", "count": 10, "chars": 50, "images": 0}
+                },
+                "2026-08-15": {
+                    "1": {"name": "张三", "count": 5, "chars": 25, "images": 0}
+                },
             }
         }
         asyncio.run(p._check_and_send_reports())
@@ -538,7 +605,9 @@ class TestExtraPersistence(unittest.TestCase):
 
     def test_save_and_reload_achievements(self):
         p = make_plugin(now=FIXED_NOW)
-        p._achievements = {"123": {"1": {"name": "张三", "badges": {"早起鸟": "2026-08-15"}}}}
+        p._achievements = {
+            "123": {"1": {"name": "张三", "badges": {"早起鸟": "2026-08-15"}}}
+        }
         p._save_achievements()
         path = os.path.join(p.data_dir, "achievements.json")
         self.assertTrue(os.path.exists(path))
@@ -598,9 +667,7 @@ class TestExtraPersistence(unittest.TestCase):
 
     def test_cleanup_old_extra_data(self):
         p = make_plugin(config={"stats_keep_days": 30}, now=FIXED_NOW)
-        p._hotwords = {
-            "123": {"2026-08-15": {"天气": 3}, "2026-07-01": {"旧词": 9}}
-        }
+        p._hotwords = {"123": {"2026-08-15": {"天气": 3}, "2026-07-01": {"旧词": 9}}}
         p._hours = {"123": {"2026-08-15": {"12": 3}, "2026-07-01": {"0": 9}}}
         p._points = {
             "123": {"1": {"name": "张三", "points": {"2026-08-15": 3, "2026-07-01": 9}}}
@@ -617,7 +684,9 @@ class TestExtraPersistence(unittest.TestCase):
             p = make_plugin(now=FIXED_NOW)
             p._hotwords = {"123": {"2026-08-15": {"天气": 3}}}
             p._hours = {"123": {"2026-08-15": {"12": 3}}}
-            p._achievements = {"123": {"1": {"name": "张三", "badges": {"早起鸟": "2026-08-15"}}}}
+            p._achievements = {
+                "123": {"1": {"name": "张三", "badges": {"早起鸟": "2026-08-15"}}}
+            }
             p._points = {"123": {"1": {"name": "张三", "points": {"2026-08-15": 3}}}}
             await p.terminate()
             return p

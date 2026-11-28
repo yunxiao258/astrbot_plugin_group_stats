@@ -9,9 +9,9 @@ from datetime import datetime, timedelta
 
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.all import MessageChain, MessageEventResult
-from astrbot.api.event import filter, AstrMessageEvent
+from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.message_components import Image, Plain
-from astrbot.api.star import Context, Star, StarTools, register
+from astrbot.api.star import Context, Star, StarTools
 
 PLUGIN_NAME = "astrbot_plugin_group_stats"
 PLUGIN_AUTHOR = "云晓"
@@ -21,7 +21,7 @@ try:
 except ImportError:
     from hub_bridge import HUB_PROTOCOL_VERSION, emit_hub_event
 
-PLUGIN_VERSION = "1.3.1"
+PLUGIN_VERSION = "1.3.2"
 
 # 命令参数解析正则：兼容 /、／ 全角斜杠与无斜杠前缀
 COMMAND_RE = re.compile(r"^[\/／]?\s*群统计\s*(.*)$")
@@ -30,16 +30,126 @@ TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # 中文连续片段正则（热词分词用）
 CN_RUN_RE = re.compile(r"[\u4e00-\u9fff]+")
 # 内置中文停用词表：常见虚词/口语词/语气词，热词提取时过滤
-STOP_WORDS = frozenset("""
-我们 你们 他们 咱们 自己 大家 别人 人家 这个 那个 这些 那些 这种 那种 这样 那样
-什么 怎么 怎样 为啥 为什么 哪里 哪里 这里 那里 哪儿 谁呀 何时 多少
-可以 没有 知道 觉得 应该 可能 因为 所以 如果 但是 而且 然后 虽然 不过 还是 就是
-不是 也是 都是 还有 已经 开始 真的 非常 特别 经常 总是 一般 有点 一些 一下
-现在 今天 明天 昨天 前天 后天 时候 时间 早上 晚上 中午 上午 下午 之前 之后 以后
-一个 一次 一条 一块 一起 一直 一定 一样 一面 一种 一下
-请问 谢谢 不好意思 没关系 哈哈哈 嘿嘿 呵呵 哈哈 嗯嗯 啊啊 呜呜 好吧 好的 好嘞
-对了 其实 当然 感觉 确实 看来 好像 似乎 也许 肯定 必须 应该 能够 需要 想要
-""".split())
+STOP_WORDS = frozenset(
+    [
+        "我们",
+        "你们",
+        "他们",
+        "咱们",
+        "自己",
+        "大家",
+        "别人",
+        "人家",
+        "这个",
+        "那个",
+        "这些",
+        "那些",
+        "这种",
+        "那种",
+        "这样",
+        "那样",
+        "什么",
+        "怎么",
+        "怎样",
+        "为啥",
+        "为什么",
+        "哪里",
+        "哪里",
+        "这里",
+        "那里",
+        "哪儿",
+        "谁呀",
+        "何时",
+        "多少",
+        "可以",
+        "没有",
+        "知道",
+        "觉得",
+        "应该",
+        "可能",
+        "因为",
+        "所以",
+        "如果",
+        "但是",
+        "而且",
+        "然后",
+        "虽然",
+        "不过",
+        "还是",
+        "就是",
+        "不是",
+        "也是",
+        "都是",
+        "还有",
+        "已经",
+        "开始",
+        "真的",
+        "非常",
+        "特别",
+        "经常",
+        "总是",
+        "一般",
+        "有点",
+        "一些",
+        "一下",
+        "现在",
+        "今天",
+        "明天",
+        "昨天",
+        "前天",
+        "后天",
+        "时候",
+        "时间",
+        "早上",
+        "晚上",
+        "中午",
+        "上午",
+        "下午",
+        "之前",
+        "之后",
+        "以后",
+        "一个",
+        "一次",
+        "一条",
+        "一块",
+        "一起",
+        "一直",
+        "一定",
+        "一样",
+        "一面",
+        "一种",
+        "一下",
+        "请问",
+        "谢谢",
+        "不好意思",
+        "没关系",
+        "哈哈哈",
+        "嘿嘿",
+        "呵呵",
+        "哈哈",
+        "嗯嗯",
+        "啊啊",
+        "呜呜",
+        "好吧",
+        "好的",
+        "好嘞",
+        "对了",
+        "其实",
+        "当然",
+        "感觉",
+        "确实",
+        "看来",
+        "好像",
+        "似乎",
+        "也许",
+        "肯定",
+        "必须",
+        "应该",
+        "能够",
+        "需要",
+        "想要",
+    ]
+)
 # 热词提取的词长范围：2-6 个汉字
 HOTWORD_MIN = 2
 HOTWORD_MAX = 6
@@ -64,12 +174,16 @@ except AttributeError:
         return filter.event_message_type(filter.EventMessageType.ALL, *args, **kwargs)
 
 
-@register(PLUGIN_NAME, PLUGIN_AUTHOR, PLUGIN_DESC, PLUGIN_VERSION)
 class GroupStatsPlugin(Star):
     HUB_PROTOCOL_VERSION = HUB_PROTOCOL_VERSION
     """群活跃度统计与日报/周报插件"""
 
-    def __init__(self, context: Context, config: AstrBotConfig = None, data_dir: str | None = None):
+    def __init__(
+        self,
+        context: Context,
+        config: AstrBotConfig = None,
+        data_dir: str | None = None,
+    ):
         super().__init__(context)
         self.config = config or {}
         # 数据目录：data/plugin_data/astrbot_plugin_group_stats（通过 StarTools.get_data_dir() 获取）
@@ -104,7 +218,9 @@ class GroupStatsPlugin(Star):
             target = os.path.abspath(str(StarTools.get_data_dir(PLUGIN_NAME)))
         except Exception:
             target = os.path.join(
-                os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                os.path.dirname(
+                    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                ),
                 "plugin_data",
                 PLUGIN_NAME,
             )
@@ -116,6 +232,7 @@ class GroupStatsPlugin(Star):
         )
         if os.path.isdir(legacy) and os.path.abspath(legacy) != target:
             import shutil
+
             try:
                 for fn in os.listdir(legacy):
                     sp, dp = os.path.join(legacy, fn), os.path.join(target, fn)
@@ -184,9 +301,7 @@ class GroupStatsPlugin(Star):
         if isinstance(v, (int, float)):
             return [str(v)]
         if isinstance(v, str):
-            return [
-                x.strip() for x in v.replace("，", ",").split(",") if x.strip()
-            ]
+            return [x.strip() for x in v.replace("，", ",").split(",") if x.strip()]
         return []
 
     # ========== 数据持久化 ==========
@@ -225,7 +340,9 @@ class GroupStatsPlugin(Star):
                             continue
                         valid_days = {}
                         for date, members in days.items():
-                            if not isinstance(date, str) or not isinstance(members, dict):
+                            if not isinstance(date, str) or not isinstance(
+                                members, dict
+                            ):
                                 continue
                             valid_members = {
                                 str(uid): rec
@@ -322,8 +439,12 @@ class GroupStatsPlugin(Star):
             path = os.path.join(self.data_dir, "extras.json")
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"hotwords": self._hotwords, "hours": self._hours},
-                          f, ensure_ascii=False, indent=2)
+                json.dump(
+                    {"hotwords": self._hotwords, "hours": self._hours},
+                    f,
+                    ensure_ascii=False,
+                    indent=2,
+                )
             os.replace(tmp, path)
         except Exception as e:
             logger.warning(f"保存热词/时段数据失败: {e}")
@@ -394,7 +515,9 @@ class GroupStatsPlugin(Star):
                                 pts = {}
                             valid_users[str(uid)] = {
                                 "name": str(entry.get("name") or uid),
-                                "points": {str(d): self._safe_int(v, 0) for d, v in pts.items()},
+                                "points": {
+                                    str(d): self._safe_int(v, 0) for d, v in pts.items()
+                                },
                             }
                         if valid_users:
                             cleaned[str(gid)] = valid_users
@@ -482,7 +605,10 @@ class GroupStatsPlugin(Star):
             if self_id and str(sender_id) == str(self_id):
                 return
             # 配置开启时忽略其他机器人
-            if self._cfg_bool("stats_ignore_bots", True) and (self._is_bot_sender(event) or str(sender_id) in getattr(self, "_hub_ignored_bots", set())):
+            if self._cfg_bool("stats_ignore_bots", True) and (
+                self._is_bot_sender(event)
+                or str(sender_id) in getattr(self, "_hub_ignored_bots", set())
+            ):
                 return
             text = (event.message_str or "").strip()
             if not text:
@@ -504,9 +630,11 @@ class GroupStatsPlugin(Star):
             today = self._today_str()
             gid = str(group_id)
             uid = str(sender_id)
-            rec = self._stats.setdefault(gid, {}).setdefault(
-                today, {}
-            ).setdefault(uid, {"name": name, "count": 0, "chars": 0, "images": 0})
+            rec = (
+                self._stats.setdefault(gid, {})
+                .setdefault(today, {})
+                .setdefault(uid, {"name": name, "count": 0, "chars": 0, "images": 0})
+            )
             rec["name"] = name
             rec["count"] += 1
             rec["chars"] += chars
@@ -524,7 +652,9 @@ class GroupStatsPlugin(Star):
                 gid, uid, name, today, hour, rec["count"], rec["images"]
             )
             # 定期落盘，避免每条消息都写盘（默认 5 分钟一次）
-            if time.time() - self._last_save >= self._cfg_int("stats_save_interval", 300):
+            if time.time() - self._last_save >= self._cfg_int(
+                "stats_save_interval", 300
+            ):
                 self._last_save = time.time()
                 self._save_stats()
                 self._save_extras()
@@ -564,7 +694,12 @@ class GroupStatsPlugin(Star):
         if t is not None:
             return str(t).lower() in ("image", "voice", "record", "video")
         if isinstance(seg, dict):
-            return str(seg.get("type", "")).lower() in ("image", "voice", "record", "video")
+            return str(seg.get("type", "")).lower() in (
+                "image",
+                "voice",
+                "record",
+                "video",
+            )
         return False
 
     @staticmethod
@@ -574,7 +709,12 @@ class GroupStatsPlugin(Star):
         if t is not None:
             return str(t).lower() in ("at", "at_all", "mention", "mentionall")
         if isinstance(seg, dict):
-            return str(seg.get("type", "")).lower() in ("at", "at_all", "mention", "mentionall")
+            return str(seg.get("type", "")).lower() in (
+                "at",
+                "at_all",
+                "mention",
+                "mentionall",
+            )
         return False
 
     # ========== 统计聚合与报表 ==========
@@ -593,12 +733,15 @@ class GroupStatsPlugin(Star):
             for uid, rec in members.items():
                 if not isinstance(rec, dict):
                     continue
-                item = agg.setdefault(str(uid), {
-                    "name": str(rec.get("name") or uid),
-                    "count": 0,
-                    "chars": 0,
-                    "images": 0,
-                })
+                item = agg.setdefault(
+                    str(uid),
+                    {
+                        "name": str(rec.get("name") or uid),
+                        "count": 0,
+                        "chars": 0,
+                        "images": 0,
+                    },
+                )
                 # 脏数据防御：字段非法（如 "abc"）按 0 处理，不拖垮整个统计
                 item["count"] += self._safe_int(rec.get("count"), 0)
                 item["chars"] += self._safe_int(rec.get("chars"), 0)
@@ -629,8 +772,8 @@ class GroupStatsPlugin(Star):
             else:
                 cands = []
                 for size in range(HOTWORD_MIN, min(n, HOTWORD_MAX) + 1):
-                    for i in range(0, n - size + 1):
-                        cands.append(run[i:i + size])
+                    for i in range(n - size + 1):
+                        cands.append(run[i : i + size])
             for w in cands:
                 if w not in STOP_WORDS:
                     words.append(w)
@@ -736,7 +879,9 @@ class GroupStatsPlugin(Star):
 
     POINTS_DAILY_CAP = 200  # 每人每日积分上限
 
-    def _add_points(self, group_id: str, user_id: str, name: str, date: str, gained: int):
+    def _add_points(
+        self, group_id: str, user_id: str, name: str, date: str, gained: int
+    ):
         """累计积分（每日上限 200，超出部分丢弃）；gained <= 0 时忽略"""
         if gained <= 0:
             return
@@ -748,7 +893,18 @@ class GroupStatsPlugin(Star):
         cur = self._safe_int(pts.get(date), 0)
         pts[date] = min(cur + gained, self.POINTS_DAILY_CAP)
         if not getattr(self, "_suppress_hub_emit", False):
-            emit_hub_event(PLUGIN_NAME, "group_stats.points_changed", {"group_id": group_id, "user_id": user_id, "nickname": name, "delta": gained, "date": date}, self.context)
+            emit_hub_event(
+                PLUGIN_NAME,
+                "group_stats.points_changed",
+                {
+                    "group_id": group_id,
+                    "user_id": user_id,
+                    "nickname": name,
+                    "delta": gained,
+                    "date": date,
+                },
+                self.context,
+            )
 
     def _aggregate_points(self, group_id: str, date_from: str, date_to: str) -> dict:
         """聚合 [date_from, date_to] 区间内各成员积分（含脏数据防御）"""
@@ -774,7 +930,11 @@ class GroupStatsPlugin(Star):
         now = self._now()
         today = self._today_str(now)
         if scope == "week":
-            start, end, label = self._week_start_str(now), today, f"本周 ({self._week_start_str(now)} ~ {today})"
+            start, end, label = (
+                self._week_start_str(now),
+                today,
+                f"本周 ({self._week_start_str(now)} ~ {today})",
+            )
         elif scope == "month":
             start = now.strftime("%Y-%m-01")
             end = today
@@ -802,18 +962,26 @@ class GroupStatsPlugin(Star):
         rec = agg.get(uid)
         if not rec:
             return f"💎 我的积分 · 今日 ({today})\n━━━━━━━━━━━━━━━━━━━━━━\n{name} 今日暂无积分。"
-        return "\n".join([
-            f"💎 我的积分 · 今日 ({today})",
-            "━━━━━━━━━━━━━━━━━━━━━━",
-            f"👤 昵称: {rec['name']}",
-            f"💰 今日积分: {rec['points']} 分（每日上限 {self.POINTS_DAILY_CAP}）",
-        ])
+        return "\n".join(
+            [
+                f"💎 我的积分 · 今日 ({today})",
+                "━━━━━━━━━━━━━━━━━━━━━━",
+                f"👤 昵称: {rec['name']}",
+                f"💰 今日积分: {rec['points']} 分（每日上限 {self.POINTS_DAILY_CAP}）",
+            ]
+        )
 
     # ========== 成就勋章系统 ==========
 
     def _check_achievements_on_message(
-        self, group_id: str, user_id: str, name: str, date: str,
-        hour: int, count_now: int, images_now: int,
+        self,
+        group_id: str,
+        user_id: str,
+        name: str,
+        date: str,
+        hour: int,
+        count_now: int,
+        images_now: int,
     ) -> list[str]:
         """消息到达时即时检测可触发勋章；返回本次新颁发的勋章列表，有新增才落盘"""
         # 先收集本次可授予的候选勋章，无候选则不创建空记录
@@ -851,7 +1019,9 @@ class GroupStatsPlugin(Star):
             self._save_achievements()
         return new_badges
 
-    def _is_consecutive_days(self, group_id: str, user_id: str, date: str, days: int) -> bool:
+    def _is_consecutive_days(
+        self, group_id: str, user_id: str, date: str, days: int
+    ) -> bool:
         """判断某用户在 date 当天及往前 days-1 天是否每天都有发言"""
         try:
             day = datetime.strptime(date, "%Y-%m-%d")
@@ -902,7 +1072,9 @@ class GroupStatsPlugin(Star):
         self._save_achievements()
         return [("周冠军", uid, rec["name"], week_start)]
 
-    def _build_badges_text(self, group_id: str, event, target_uid: str | None = None) -> str:
+    def _build_badges_text(
+        self, group_id: str, event, target_uid: str | None = None
+    ) -> str:
         """构建勋章墙文本：查看自己或他人（target_uid 为空时查自己）"""
         uid = str(target_uid) if target_uid else str(event.get_sender_id())
         name = event.get_sender_name() or uid
@@ -982,14 +1154,16 @@ class GroupStatsPlugin(Star):
         rec = agg.get(sender_id)
         if not rec:
             return f"📋 个人统计 · 今日 ({today})\n━━━━━━━━━━━━━━━━━━━━━━\n{name} 今日暂无发言记录。"
-        return "\n".join([
-            f"📋 个人统计 · 今日 ({today})",
-            "━━━━━━━━━━━━━━━━━━━━━━",
-            f"👤 昵称: {rec['name']}",
-            f"💬 发言: {rec['count']} 条",
-            f"🔤 字符: {rec['chars']} 字",
-            f"🖼️ 图片: {rec['images']} 张",
-        ])
+        return "\n".join(
+            [
+                f"📋 个人统计 · 今日 ({today})",
+                "━━━━━━━━━━━━━━━━━━━━━━",
+                f"👤 昵称: {rec['name']}",
+                f"💬 发言: {rec['count']} 条",
+                f"🔤 字符: {rec['chars']} 字",
+                f"🖼️ 图片: {rec['images']} 张",
+            ]
+        )
 
     def _build_daily_report_text(self, group_id: str, date: str) -> str | None:
         """构建某日日报摘要（含活跃 Top5、热词 Top5、活跃时段、积分 Top5），当日无数据返回 None"""
@@ -1037,7 +1211,9 @@ class GroupStatsPlugin(Star):
         # 积分 Top5（当日积分榜）
         pts = self._aggregate_points(group_id, date, date)
         if pts:
-            ranked_pts = sorted(pts.items(), key=lambda kv: (-kv[1]["points"], kv[0]))[:5]
+            ranked_pts = sorted(pts.items(), key=lambda kv: (-kv[1]["points"], kv[0]))[
+                :5
+            ]
             lines.append("━━━ 积分 Top5 ━━━")
             for i, (uid, rec) in enumerate(ranked_pts, 1):
                 lines.append(f"{i}. {rec['name']} {rec['points']} 分")
@@ -1045,24 +1221,26 @@ class GroupStatsPlugin(Star):
 
     def _help_text(self) -> str:
         """指令帮助文本"""
-        return "\n".join([
-            "📊 群统计报表 · 用法",
-            "━━━━━━━━━━━━━━━━━━━━━━",
-            "/群统计          今日群聊总览",
-            "/群统计 今日     今日发言排行 Top10",
-            "/群统计 本周     本周发言排行 Top10",
-            "/群统计 我的     我的今日发言统计",
-            "/群统计 热词     今日热词话题 Top10",
-            "/群统计 热词 本周 本周热词话题 Top10",
-            "/群统计 时段     今日活跃时段分布",
-            "/群统计 时段 本周 本周活跃时段分布",
-            "/群统计 勋章     我的成就勋章",
-            "/群统计 勋章 <用户ID>  查看他人勋章",
-            "/群统计 积分     今日积分榜 Top10",
-            "/群统计 积分 本周 本周积分榜 Top10",
-            "/群统计 积分 本月 本月积分榜 Top10",
-            "/群统计 积分 我的 我的今日积分",
-        ])
+        return "\n".join(
+            [
+                "📊 群统计报表 · 用法",
+                "━━━━━━━━━━━━━━━━━━━━━━",
+                "/群统计          今日群聊总览",
+                "/群统计 今日     今日发言排行 Top10",
+                "/群统计 本周     本周发言排行 Top10",
+                "/群统计 我的     我的今日发言统计",
+                "/群统计 热词     今日热词话题 Top10",
+                "/群统计 热词 本周 本周热词话题 Top10",
+                "/群统计 时段     今日活跃时段分布",
+                "/群统计 时段 本周 本周活跃时段分布",
+                "/群统计 勋章     我的成就勋章",
+                "/群统计 勋章 <用户ID>  查看他人勋章",
+                "/群统计 积分     今日积分榜 Top10",
+                "/群统计 积分 本周 本周积分榜 Top10",
+                "/群统计 积分 本月 本月积分榜 Top10",
+                "/群统计 积分 我的 我的今日积分",
+            ]
+        )
 
     def _send_text(self, event: AstrMessageEvent, text: str) -> MessageEventResult:
         """构造纯文本回复"""
@@ -1071,7 +1249,9 @@ class GroupStatsPlugin(Star):
     # ========== 指令处理 ==========
 
     @filter.command("群统计", priority=200)
-    async def cmd_group_stats(self, event: AstrMessageEvent) -> MessageEventResult | None:
+    async def cmd_group_stats(
+        self, event: AstrMessageEvent
+    ) -> MessageEventResult | None:
         """群统计入口：/群统计 [今日|本周|我的|热词|时段|勋章|积分|帮助]"""
         text = event.message_str or ""
         m = COMMAND_RE.match(text)
@@ -1080,51 +1260,77 @@ class GroupStatsPlugin(Star):
         if not group_id:
             return self._send_text(event, "本命令仅支持在群聊中使用。")
         if arg in ("今日", "今天"):
-            return self._send_text(event, self._build_ranking_text(group_id, "today", 10))
+            return self._send_text(
+                event, self._build_ranking_text(group_id, "today", 10)
+            )
         if arg in ("本周", "周榜", "周报"):
-            return self._send_text(event, self._build_ranking_text(group_id, "week", 10))
+            return self._send_text(
+                event, self._build_ranking_text(group_id, "week", 10)
+            )
         if arg in ("我的", "个人", "me"):
             return self._send_text(event, self._build_mine_text(group_id, event))
         # —— 热词话题 ——
         if arg in ("热词", "热词榜", "话题"):
-            return self._send_text(event, self._build_hotwords_text(group_id, "today", 10))
+            return self._send_text(
+                event, self._build_hotwords_text(group_id, "today", 10)
+            )
         if arg.startswith("热词"):
-            sub = arg[len("热词"):].strip()
+            sub = arg[len("热词") :].strip()
             if sub in ("本周", "周", "本周热词"):
-                return self._send_text(event, self._build_hotwords_text(group_id, "week", 10))
-            return self._send_text(event, f"未知参数「{arg}」，发送「/群统计 帮助」查看用法。")
+                return self._send_text(
+                    event, self._build_hotwords_text(group_id, "week", 10)
+                )
+            return self._send_text(
+                event, f"未知参数「{arg}」，发送「/群统计 帮助」查看用法。"
+            )
         # —— 活跃时段 ——
         if arg in ("时段", "活跃", "活跃时段"):
             return self._send_text(event, self._build_hourly_text(group_id, "today"))
         if arg.startswith("时段"):
-            sub = arg[len("时段"):].strip()
+            sub = arg[len("时段") :].strip()
             if sub in ("本周", "周"):
                 return self._send_text(event, self._build_hourly_text(group_id, "week"))
-            return self._send_text(event, f"未知参数「{arg}」，发送「/群统计 帮助」查看用法。")
+            return self._send_text(
+                event, f"未知参数「{arg}」，发送「/群统计 帮助」查看用法。"
+            )
         # —— 成就勋章 ——
         if arg in ("勋章", "成就", "badge"):
             return self._send_text(event, self._build_badges_text(group_id, event))
         if arg.startswith("勋章"):
-            target = arg[len("勋章"):].strip()
+            target = arg[len("勋章") :].strip()
             if target:
-                return self._send_text(event, self._build_badges_text(group_id, event, target))
+                return self._send_text(
+                    event, self._build_badges_text(group_id, event, target)
+                )
             return self._send_text(event, self._build_badges_text(group_id, event))
         # —— 积分榜 ——
         if arg in ("积分", "积分榜", "活跃榜"):
-            return self._send_text(event, self._build_points_text(group_id, "today", 10))
+            return self._send_text(
+                event, self._build_points_text(group_id, "today", 10)
+            )
         if arg.startswith("积分"):
-            sub = arg[len("积分"):].strip()
+            sub = arg[len("积分") :].strip()
             if sub in ("本周", "周"):
-                return self._send_text(event, self._build_points_text(group_id, "week", 10))
+                return self._send_text(
+                    event, self._build_points_text(group_id, "week", 10)
+                )
             if sub in ("本月", "月"):
-                return self._send_text(event, self._build_points_text(group_id, "month", 10))
+                return self._send_text(
+                    event, self._build_points_text(group_id, "month", 10)
+                )
             if sub in ("我的", "me"):
-                return self._send_text(event, self._build_my_points_text(group_id, event))
-            return self._send_text(event, f"未知参数「{arg}」，发送「/群统计 帮助」查看用法。")
+                return self._send_text(
+                    event, self._build_my_points_text(group_id, event)
+                )
+            return self._send_text(
+                event, f"未知参数「{arg}」，发送「/群统计 帮助」查看用法。"
+            )
         if arg in ("帮助", "help", "?"):
             return self._send_text(event, self._help_text())
         if arg:
-            return self._send_text(event, f"未知参数「{arg}」，发送「/群统计 帮助」查看用法。")
+            return self._send_text(
+                event, f"未知参数「{arg}」，发送「/群统计 帮助」查看用法。"
+            )
         return self._send_text(event, self._build_overview_text(group_id))
 
     # ========== 自动日报 ==========
@@ -1205,7 +1411,12 @@ class GroupStatsPlugin(Star):
         umo = f"{platform}:GroupMessage:{group_id}"
         try:
             await self.context.send_message(umo, MessageChain([Plain(text)]))
-            emit_hub_event(PLUGIN_NAME, "group_stats.daily_report", {"umo": umo, "group_id": group_id, "summary": text[:260]}, self.context)
+            emit_hub_event(
+                PLUGIN_NAME,
+                "group_stats.daily_report",
+                {"umo": umo, "group_id": group_id, "summary": text[:260]},
+                self.context,
+            )
             return True
         except Exception as e:
             logger.warning(f"推送日报到群 {group_id} 失败: {e}")
@@ -1229,13 +1440,22 @@ class GroupStatsPlugin(Star):
     def hub_status(self) -> dict:
         today = self._today_str()
         today_msgs = sum(
-            sum(int(u.get("count", 0)) for u in (days.get(today) or {}).values() if isinstance(u, dict))
-            for days in self._stats.values() if isinstance(days, dict)
+            sum(
+                int(u.get("count", 0))
+                for u in (days.get(today) or {}).values()
+                if isinstance(u, dict)
+            )
+            for days in self._stats.values()
+            if isinstance(days, dict)
         )
         return {
             "version": PLUGIN_VERSION,
             "status": "online",
-            "metrics": {"统计群数": len(self._stats), "今日消息": today_msgs, "共享忽略Bot": len(self._hub_ignored_bots)},
+            "metrics": {
+                "统计群数": len(self._stats),
+                "今日消息": today_msgs,
+                "共享忽略Bot": len(self._hub_ignored_bots),
+            },
             "actions": ["get_daily_summary", "add_points", "add_ignored_bot"],
         }
 
@@ -1249,7 +1469,14 @@ class GroupStatsPlugin(Star):
             for g in gids:
                 agg = self._aggregate(g, today, today)
                 pts = self._aggregate_points(g, today, today)
-                summary[g] = {"messages": sum(u["count"] for u in agg.values()), "users": len(agg), "top_points": sorted(((v["name"], v["points"]) for v in pts.values()), key=lambda x: -x[1])[:5]}
+                summary[g] = {
+                    "messages": sum(u["count"] for u in agg.values()),
+                    "users": len(agg),
+                    "top_points": sorted(
+                        ((v["name"], v["points"]) for v in pts.values()),
+                        key=lambda x: -x[1],
+                    )[:5],
+                }
             return {"ok": True, "data": {"date": today, "groups": summary}}
         if action == "add_points":
             gid = str(p.get("group_id", "")).strip()
@@ -1264,11 +1491,17 @@ class GroupStatsPlugin(Star):
                 self._save_points()
             finally:
                 self._suppress_hub_emit = False
-            return {"ok": True, "data": {"group_id": gid, "user_id": uid, "added": delta}}
+            return {
+                "ok": True,
+                "data": {"group_id": gid, "user_id": uid, "added": delta},
+            }
         if action == "add_ignored_bot":
             ids = [str(x).strip() for x in (p.get("bot_ids") or []) if str(x).strip()]
             if p.get("bot_id"):
                 ids.append(str(p["bot_id"]).strip())
             self._hub_ignored_bots.update(ids)
-            return {"ok": True, "data": {"ignored_bots": sorted(self._hub_ignored_bots)}}
+            return {
+                "ok": True,
+                "data": {"ignored_bots": sorted(self._hub_ignored_bots)},
+            }
         return {"ok": False, "error": f"不支持的动作：{action}"}

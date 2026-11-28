@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
 """群统计报表插件单元测试：消息统计、排行、个人统计、总览、自动日报、持久化、清理、配置防御、terminate"""
+
 import asyncio
 import json
 import os
@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from astrbot_plugin_group_stats.main import GroupStatsPlugin  # noqa: E402
+from astrbot_plugin_group_stats.main import GroupStatsPlugin
 
 # 固定测试时钟：2026-08-15（周六）中午 12:00，本周一为 2026-08-10
 FIXED_NOW = datetime(2026, 8, 15, 12, 0, 0)
@@ -52,14 +52,22 @@ class FakeMessageObj:
         self.group_id = str(group_id)
         self.self_id = str(self_id)
         self.sender = sender or FakeSender("1", "用户1")
-        self.message = segments if segments is not None else [{"type": "plain", "text": "hello"}]
+        self.message = (
+            segments if segments is not None else [{"type": "plain", "text": "hello"}]
+        )
 
 
 class FakeEvent:
     """AstrMessageEvent 最小替身"""
 
-    def __init__(self, message_str="hello", group_id="123", sender=None, self_id="999",
-                 segments=None):
+    def __init__(
+        self,
+        message_str="hello",
+        group_id="123",
+        sender=None,
+        self_id="999",
+        segments=None,
+    ):
         self.message_str = message_str
         self.message_obj = FakeMessageObj(group_id, self_id, sender, segments)
 
@@ -156,7 +164,10 @@ class TestMessageStats(unittest.TestCase):
 
     def test_image_segment_counted(self):
         p = make_plugin(now=FIXED_NOW)
-        segments = [{"type": "plain", "text": "看图"}, {"type": "image", "url": "http://x/1.png"}]
+        segments = [
+            {"type": "plain", "text": "看图"},
+            {"type": "image", "url": "http://x/1.png"},
+        ]
         ev = FakeEvent("看图", sender=FakeSender("1", "张三"), segments=segments)
         asyncio.run(p.on_msg(ev))
         rec = p._stats["123"]["2026-08-15"]["1"]
@@ -311,12 +322,15 @@ class TestDailyReport(unittest.TestCase):
     }
 
     def _plugin(self, enable=True, time_="22:00", groups="123", now=None):
-        return make_plugin(config={
-            "stats_report_enable": enable,
-            "stats_report_time": time_,
-            "stats_report_groups": groups,
-            "stats_report_platform": "default",
-        }, now=now or datetime(2026, 8, 15, 22, 1, 0))
+        return make_plugin(
+            config={
+                "stats_report_enable": enable,
+                "stats_report_time": time_,
+                "stats_report_groups": groups,
+                "stats_report_platform": "default",
+            },
+            now=now or datetime(2026, 8, 15, 22, 1, 0),
+        )
 
     def test_reach_time_sends_once(self):
         p = self._plugin()
@@ -350,7 +364,13 @@ class TestDailyReport(unittest.TestCase):
         self.assertEqual(len(p.context.sent), 1)
         # 模拟第二天
         p._now = lambda: datetime(2026, 8, 16, 22, 1, 0)
-        p._stats = {"123": {"2026-08-16": {"1": {"name": "张三", "count": 1, "chars": 5, "images": 0}}}}
+        p._stats = {
+            "123": {
+                "2026-08-16": {
+                    "1": {"name": "张三", "count": 1, "chars": 5, "images": 0}
+                }
+            }
+        }
         asyncio.run(p._check_and_send_reports())
         self.assertEqual(len(p.context.sent), 2)
         self.assertEqual(p._report_dates["123"], "2026-08-16")
@@ -369,8 +389,16 @@ class TestDailyReport(unittest.TestCase):
     def test_multi_groups(self):
         p = self._plugin(groups="123,456")
         p._stats = {
-            "123": {"2026-08-15": {"1": {"name": "张三", "count": 1, "chars": 1, "images": 0}}},
-            "456": {"2026-08-15": {"1": {"name": "李四", "count": 2, "chars": 2, "images": 0}}},
+            "123": {
+                "2026-08-15": {
+                    "1": {"name": "张三", "count": 1, "chars": 1, "images": 0}
+                }
+            },
+            "456": {
+                "2026-08-15": {
+                    "1": {"name": "李四", "count": 2, "chars": 2, "images": 0}
+                }
+            },
         }
         asyncio.run(p._check_and_send_reports())
         umos = [u for u, _ in p.context.sent]
@@ -443,9 +471,15 @@ class TestCleanup(unittest.TestCase):
         p = make_plugin(config={"stats_keep_days": 30}, now=FIXED_NOW)
         p._stats = {
             "123": {
-                "2026-08-15": {"1": {"name": "张三", "count": 5, "chars": 50, "images": 0}},
-                "2026-08-01": {"2": {"name": "李四", "count": 3, "chars": 30, "images": 0}},
-                "2026-07-01": {"3": {"name": "老周", "count": 99, "chars": 999, "images": 0}},
+                "2026-08-15": {
+                    "1": {"name": "张三", "count": 5, "chars": 50, "images": 0}
+                },
+                "2026-08-01": {
+                    "2": {"name": "李四", "count": 3, "chars": 30, "images": 0}
+                },
+                "2026-07-01": {
+                    "3": {"name": "老周", "count": 99, "chars": 999, "images": 0}
+                },
             }
         }
         p._cleanup_old()
@@ -455,7 +489,13 @@ class TestCleanup(unittest.TestCase):
 
     def test_cleanup_removes_empty_group(self):
         p = make_plugin(config={"stats_keep_days": 30}, now=FIXED_NOW)
-        p._stats = {"123": {"2026-07-01": {"1": {"name": "老周", "count": 1, "chars": 1, "images": 0}}}}
+        p._stats = {
+            "123": {
+                "2026-07-01": {
+                    "1": {"name": "老周", "count": 1, "chars": 1, "images": 0}
+                }
+            }
+        }
         p._cleanup_old()
         self.assertNotIn("123", p._stats)
 
@@ -464,7 +504,11 @@ class TestCleanup(unittest.TestCase):
         for cfg in ({"stats_keep_days": "abc"}, {"stats_keep_days": -5}, {}):
             p = make_plugin(config=cfg, now=FIXED_NOW)
             p._stats = {
-                "123": {"2026-08-15": {"1": {"name": "张三", "count": 1, "chars": 1, "images": 0}}}
+                "123": {
+                    "2026-08-15": {
+                        "1": {"name": "张三", "count": 1, "chars": 1, "images": 0}
+                    }
+                }
             }
             p._cleanup_old()
             self.assertIn("123", p._stats)
@@ -474,13 +518,16 @@ class TestConfigDefense(unittest.TestCase):
     """配置脏值防御"""
 
     def test_dirty_config_guards(self):
-        p = make_plugin(config={
-            "stats_report_enable": "yes-ish",   # 非布尔
-            "stats_report_time": None,
-            "stats_report_groups": None,
-            "stats_keep_days": "abc",
-            "stats_ignore_bots": 0,
-        }, now=FIXED_NOW)
+        p = make_plugin(
+            config={
+                "stats_report_enable": "yes-ish",  # 非布尔
+                "stats_report_time": None,
+                "stats_report_groups": None,
+                "stats_keep_days": "abc",
+                "stats_ignore_bots": 0,
+            },
+            now=FIXED_NOW,
+        )
         self.assertFalse(p._cfg_bool("stats_report_enable", False))
         self.assertEqual(p._cfg_str("stats_report_time", "22:00"), "22:00")
         self.assertEqual(p._cfg_list("stats_report_groups"), [])
@@ -494,7 +541,9 @@ class TestConfigDefense(unittest.TestCase):
         p._cleanup_old()
 
     def test_cfg_bool_string_variants(self):
-        p = make_plugin(config={"a": "true", "b": "1", "c": "yes", "d": "on", "e": "off"})
+        p = make_plugin(
+            config={"a": "true", "b": "1", "c": "yes", "d": "on", "e": "off"}
+        )
         self.assertTrue(p._cfg_bool("a", False))
         self.assertTrue(p._cfg_bool("b", False))
         self.assertTrue(p._cfg_bool("c", False))
@@ -502,11 +551,13 @@ class TestConfigDefense(unittest.TestCase):
         self.assertFalse(p._cfg_bool("e", True))
 
     def test_cfg_list_variants(self):
-        p = make_plugin(config={
-            "a": "123, 456 ,789",
-            "b": ["1", "2"],
-            "c": 123,
-        })
+        p = make_plugin(
+            config={
+                "a": "123, 456 ,789",
+                "b": ["1", "2"],
+                "c": 123,
+            }
+        )
         self.assertEqual(p._cfg_list("a"), ["123", "456", "789"])
         self.assertEqual(p._cfg_list("b"), ["1", "2"])
         self.assertEqual(p._cfg_list("c"), ["123"])
@@ -527,7 +578,11 @@ class TestTerminate(unittest.TestCase):
         async def scenario():
             p = make_plugin(now=FIXED_NOW)
             p._stats = {
-                "123": {"2026-08-15": {"1": {"name": "张三", "count": 1, "chars": 5, "images": 0}}}
+                "123": {
+                    "2026-08-15": {
+                        "1": {"name": "张三", "count": 1, "chars": 5, "images": 0}
+                    }
+                }
             }
             p._report_dates = {"123": "2026-08-15"}
             p._report_running = True
@@ -543,7 +598,9 @@ class TestTerminate(unittest.TestCase):
         with open(os.path.join(p.data_dir, "stats.json"), "r", encoding="utf-8") as f:
             stats = json.load(f)
         self.assertEqual(stats["123"]["2026-08-15"]["1"]["count"], 1)
-        with open(os.path.join(p.data_dir, "report_dates.json"), "r", encoding="utf-8") as f:
+        with open(
+            os.path.join(p.data_dir, "report_dates.json"), "r", encoding="utf-8"
+        ) as f:
             dates = json.load(f)
         self.assertEqual(dates["123"], "2026-08-15")
 
