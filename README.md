@@ -99,7 +99,7 @@ AstrBot 群活跃度统计与日报/周报插件：自动统计每个群每位�
 
 ## 数据存储
 
-存储于 `plugin_data/astrbot_plugin_group_stats/`：
+通过 `StarTools.get_data_dir()` 存储于 `data/plugin_data/astrbot_plugin_group_stats/`：
 
 - `stats.json`：按群按日期按成员的发言统计数据
 - `report_dates.json`：日报推送去重记录（群号 → 已推送日期）

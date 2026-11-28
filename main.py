@@ -21,7 +21,7 @@ try:
 except ImportError:
     from hub_bridge import HUB_PROTOCOL_VERSION, emit_hub_event
 
-PLUGIN_VERSION = "1.3.0"
+PLUGIN_VERSION = "1.3.1"
 
 # 命令参数解析正则：兼容 /、／ 全角斜杠与无斜杠前缀
 COMMAND_RE = re.compile(r"^[\/／]?\s*群统计\s*(.*)$")
@@ -72,7 +72,7 @@ class GroupStatsPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig = None, data_dir: str | None = None):
         super().__init__(context)
         self.config = config or {}
-        # 数据目录：plugin_data/astrbot_plugin_group_stats（首次落盘时才创建）
+        # 数据目录：data/plugin_data/astrbot_plugin_group_stats（通过 StarTools.get_data_dir() 获取）
         self.data_dir = data_dir or self._default_data_dir()
         # 统计内存结构：group_id -> 日期(YYYY-MM-DD) -> user_id -> {name,count,chars,images}
         self._stats: dict[str, dict[str, dict[str, dict]]] = {}
