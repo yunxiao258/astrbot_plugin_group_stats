@@ -11,7 +11,7 @@ from astrbot.api import AstrBotConfig, logger
 from astrbot.api.all import MessageChain, MessageEventResult
 from astrbot.api.event import filter, AstrMessageEvent
 from astrbot.api.message_components import Image, Plain
-from astrbot.api.star import Context, Star, register
+from astrbot.api.star import Context, Star, StarTools, register
 
 PLUGIN_NAME = "astrbot_plugin_group_stats"
 PLUGIN_AUTHOR = "云晓"
@@ -21,7 +21,7 @@ try:
 except ImportError:
     from hub_bridge import HUB_PROTOCOL_VERSION, emit_hub_event
 
-PLUGIN_VERSION = "1.2.0"
+PLUGIN_VERSION = "1.3.0"
 
 # 命令参数解析正则：兼容 /、／ 全角斜杠与无斜杠前缀
 COMMAND_RE = re.compile(r"^[\/／]?\s*群统计\s*(.*)$")
@@ -99,12 +99,31 @@ class GroupStatsPlugin(Star):
     # ========== 基础工具 ==========
 
     def _default_data_dir(self) -> str:
-        """默认数据目录（插件 data 上级的 plugin_data 目录）"""
-        return os.path.join(
+        """默认数据目录：优先使用 AstrBot 官方 StarTools.get_data_dir()"""
+        try:
+            target = os.path.abspath(str(StarTools.get_data_dir(PLUGIN_NAME)))
+        except Exception:
+            target = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                "plugin_data",
+                PLUGIN_NAME,
+            )
+        os.makedirs(target, exist_ok=True)
+        legacy = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "plugin_data",
             PLUGIN_NAME,
         )
+        if os.path.isdir(legacy) and os.path.abspath(legacy) != target:
+            import shutil
+            try:
+                for fn in os.listdir(legacy):
+                    sp, dp = os.path.join(legacy, fn), os.path.join(target, fn)
+                    if os.path.isfile(sp) and not os.path.exists(dp):
+                        shutil.copy2(sp, dp)
+            except Exception:
+                pass
+        return target
 
     def _now(self) -> datetime:
         """当前时间（测试可替换以 mock 时钟）"""
